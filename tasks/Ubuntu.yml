@@ -72,20 +72,55 @@
         install_python_debian: true
       register: __haproxy_repo
 
-- name: Install HAProxy
+- name: Update apt cache
   ansible.builtin.apt:
-    name: "{{ haproxy_package }}{{ ('=' ~ haproxy_version ~ '-*') if haproxy_version else '' }}"
-    state: present
     update_cache: true
     cache_valid_time: "{{ 0 if (__haproxy_repo is defined and __haproxy_repo is changed) else 3600 }}"
+
+# haproxy-awslc depends on an exact libssl-awslc version ("libssl-awslc (= X)"). The repository keeps the
+# older libssl-awslc builds, but apt only takes a dependency's candidate (newest) version: once a newer
+# libssl-awslc is published, a pinned older haproxy-awslc cannot be installed on its own. Resolve the newest
+# build of haproxy_version and its exact-version dependencies, and install and hold them together.
+- name: Resolve HAProxy package versions
+  ansible.builtin.shell: |
+    set -o pipefail
+    v=$(apt-cache madison {{ haproxy_package }} | awk '{print $3}' \
+        | grep -E '^{{ haproxy_version | regex_escape }}-' | sort -V | tail -n 1)
+    if [ -z "$v" ]; then echo "{{ haproxy_package }} {{ haproxy_version }} is not in the apt sources" >&2; exit 1; fi
+    echo "{{ haproxy_package }}=$v"
+    apt-cache show "{{ haproxy_package }}=$v" | sed -n 's/^Depends: //p' | head -n 1 | tr ',' '\n' \
+      | sed -nE 's/^ *([^ |]+) \(= ([^)]+)\) *$/\1=\2/p'
+  args:
+    executable: /bin/bash
+  register: __haproxy_resolved
+  changed_when: false
+  check_mode: false
+  # --check on a fresh host: the apt source is not written yet, so nothing can be resolved
+  failed_when: __haproxy_resolved.rc != 0 and not ansible_check_mode
+  when: haproxy_version | length > 0
+
+- name: Set HAProxy packages to install
+  ansible.builtin.set_fact:
+    __haproxy_install: >-
+      {{ __haproxy_resolved.stdout_lines
+         if (haproxy_version | length > 0 and __haproxy_resolved.rc == 0)
+         else [haproxy_package ~ (('=' ~ haproxy_version ~ '-*') if haproxy_version else '')] }}
+
+- name: Install HAProxy
+  ansible.builtin.apt:
+    name: "{{ __haproxy_install }}"
+    state: present
     allow_change_held_packages: true
     # Only an explicitly allowed version change may go down (e.g. back to the pinned version).
     allow_downgrade: "{{ haproxy_allow_upgrade | bool }}"
   # Master-worker reload re-executes the master with the new binary: no dropped connections.
   notify: Reload HAProxy
 
-- name: Hold HAProxy package
+# The exact-version dependencies are held too: "apt upgrade" must not move libssl-awslc away from the build
+# haproxy-awslc requires.
+- name: Hold HAProxy packages
   ansible.builtin.dpkg_selections:
-    name: "{{ haproxy_package }}"
+    name: "{{ item | regex_replace('=.*$', '') }}"
     selection: hold
+  loop: "{{ __haproxy_install }}"
   when: haproxy_hold and not ansible_check_mode

@@ -8,6 +8,11 @@
         set -o pipefail
         dpkg-query -W -f='${Version}' haproxy-awslc | grep -q '^3\.4\.7-'
         apt-mark showhold | grep -qx haproxy-awslc
+        # exact-version dependency installed in the required build and held as well
+        need=$(apt-cache show "haproxy-awslc=$(dpkg-query -W -f='${Version}' haproxy-awslc)" \
+          | sed -n 's/^Depends: .*libssl-awslc (= \([^)]*\)).*/\1/p' | head -n 1)
+        [ "$(dpkg-query -W -f='${Version}' libssl-awslc)" = "$need" ]
+        apt-mark showhold | grep -qx libssl-awslc
       args:
         executable: /bin/bash
       changed_when: false

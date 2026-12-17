@@ -31,8 +31,9 @@ hitless reload (master PID unchanged) and that an invalid config is rejected wit
 `haproxy_version` must belong to `haproxy_major_version`). Then the version guard (`package_facts`; fails unless
 `haproxy_allow_upgrade` when another version or the plain `haproxy` is installed) runs before anything is written. It downloads the signing key, removes a legacy
 `haproxy.list`, adds `haproxy.sources` (deb822) for
-`https://www.haproxy.com/download/haproxy/performance/ubuntu/ha<major-no-dot>`, then installs
-`haproxy-awslc=<haproxy_version>-*` and holds it. The repository ships only `haproxy-awslc` (no plain `haproxy`).
+`https://www.haproxy.com/download/haproxy/performance/ubuntu/ha<major-no-dot>`, then resolves the newest build of
+`haproxy_version` and its exact-version dependencies (`libssl-awslc (= X)`; apt would only take the newest
+`libssl-awslc`), installs them together and holds them all. The repository ships only `haproxy-awslc` (no plain `haproxy`).
 
 `tasks/configure.yml`: either copies `haproxy_custom_config_file` or renders `haproxy_config_template` (default
 `templates/haproxy.cfg.j2`), with `diff: haproxy_config_diff`. Both use

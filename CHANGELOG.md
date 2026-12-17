@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.1.1 — 2026-12
+
+### Fixed
+- A pinned `haproxy_version` could not be installed once the repository published a newer `libssl-awslc`:
+  `haproxy-awslc` depends on an exact `libssl-awslc` build and apt only takes a dependency's newest version
+  ("Unable to satisfy dependencies ... libssl-awslc is not selected for install"). The role now resolves the newest
+  build of `haproxy_version` (`apt-cache madison`) and its exact-version (`=`) dependencies, installs them together
+  and holds them all, so `apt upgrade` does not move `libssl-awslc` either. On hosts set up by 2.1.0 the first run
+  only adds the hold on `libssl-awslc`. An empty `haproxy_version` installs the latest build as before.
+
 ## 2.1.0 — 2026-11
 
 ### Added
